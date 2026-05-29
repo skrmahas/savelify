@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Savelify | Smart Grocery Discount Finder & Route Optimizer (Lithuania)</title>
+    <meta name="description" content="Find the cheapest grocery basket in Lithuania (Maxima, Iki, Rimi, Norfa, Lidl), compare discounts, and calculate your optimal shopping route.">
+    <!-- Google Fonts: Plus Jakarta Sans & Outfit -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Leaflet JS & CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body class="dark-mode">
+    <div class="app-container">
+        <!-- HEADER -->
+        <header class="app-header">
+            <div class="logo-area">
+                <div class="logo-badge">
+                    <i data-lucide="shopping-bag" class="logo-icon"></i>
+                </div>
+                <div>
+                    <h1>Savelify</h1>
+                    <p class="subtitle">Sutaupyk protingai • Smart shopping in Lithuania</p>
+                </div>
+            </div>
+            
+            <div class="header-controls">
+                <!-- Location Simulation -->
+                <div class="control-group">
+                    <span class="control-label"><i data-lucide="map-pin"></i> Pasirinkti Vietovę</span>
+                    <select id="location-select" class="premium-select">
+                        <option value="vilnius-senamiestis">Vilnius, Senamiestis (Old Town)</option>
+                        <option value="vilnius-antakalnis">Vilnius, Antakalnis</option>
+                        <option value="kaunas-centras">Kaunas, Centras</option>
+                        <option value="utena-centras">Utena, Centras</option>
+                        <option value="klaipeda-senamiestis">Klaipėda, Centras</option>
+                        <option value="custom">Naudoti GPS (Browser Geolocation)</option>
+                    </select>
+                </div>
+
+                <!-- Manual Address Entry -->
+                <div class="control-group">
+                    <span class="control-label"><i data-lucide="navigation"></i> Įrašyti Adresą Rankiniu būdu</span>
+                    <div class="address-input-wrapper">
+                        <input type="text" id="manual-address-input" class="premium-input" placeholder="Pvz. Laisvės al. 40, Kaunas" autocomplete="off">
+                        <button id="manual-address-btn" class="btn btn-primary btn-sm">
+                            <i data-lucide="check"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Last Scraped / Manual Scrape Trigger -->
+                <div class="scrape-status-header">
+                    <span class="status-indicator online"></span>
+                    <span class="status-text">Aktyvios akcijos: <strong id="header-discount-count">...</strong></span>
+                    <button id="trigger-scrape-btn" class="btn btn-secondary btn-sm animate-pulse-btn">
+                        <i data-lucide="refresh-cw"></i> Atnaujinti Akcijas
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- MAIN LAYOUT -->
+        <main class="dashboard-grid">
+            
+            <!-- LEFT PANEL: SHOPPING LIST & SMART BASKET -->
+            <section class="grid-card glass panel-list" id="shopping-list-card">
+                <div class="card-header">
+                    <div class="card-title">
+                        <i data-lucide="shopping-cart" class="header-icon primary"></i>
+                        <div>
+                            <h2>Pirkinių Sąrašas</h2>
+                            <p>Pridėkite prekes krepšelio optimizavimui</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card-body">
+                    <!-- Product Search & Add -->
+                    <div class="search-container">
+                        <div class="input-wrapper">
+                            <i data-lucide="search" class="input-icon"></i>
+                            <input type="text" id="product-search" placeholder="Ieškoti prekės (pvz., pienas, kava, bananai)..." autocomplete="off">
+                            <button id="clear-search" class="clear-btn hide"><i data-lucide="x"></i></button>
+                        </div>
+                        <!-- Search Autocomplete Dropdown -->
+                        <div id="search-suggestions" class="suggestions-box hide"></div>
+                    </div>
+
+                    <!-- Selected Basket List -->
+                    <div class="basket-section">
+                        <div class="basket-header">
+                            <span>Sąrašo prekės (<span id="basket-count">0</span>)</span>
+                            <button id="clear-basket-btn" class="btn-text text-danger hide">Išvalyti viską</button>
+                        </div>
+                        <ul id="basket-items-list" class="basket-items">
+                            <!-- Dynamically filled basket items -->
+                            <li class="empty-state">
+                                <i data-lucide="shopping-basket" class="empty-icon"></i>
+                                <p>Jūsų pirkinių krepšelis tuščias.</p>
+                                <span class="tip-text">Naudokitės paieška aukščiau norėdami pridėti prekių.</span>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <!-- Basket Optimization Analytics -->
+                    <div class="basket-optimization-panel hide" id="opt-panel">
+                        <h3>Krepšelio Optimizavimas</h3>
+                        <div class="optimization-options">
+                            <label class="opt-radio-card active" data-type="single">
+                                <input type="radio" name="opt-type" value="single" checked>
+                                <span class="opt-label-title">Viena pigiausia parduotuvė</span>
+                                <span class="opt-desc">Geriausia kaina vienoje vietoje (taupo laiką)</span>
+                            </label>
+                            <label class="opt-radio-card" data-type="split">
+                                <input type="radio" name="opt-type" value="split">
+                                <span class="opt-label-title">Padalintas krepšelis (Split)</span>
+                                <span class="opt-desc">Pirkite prekes ten, kur pigiausia (maksimalus taupymas)</span>
+                            </label>
+                        </div>
+
+                        <!-- Savings Calculator Widget -->
+                        <div class="savings-widget">
+                            <div class="savings-stat">
+                                <span class="stat-label">Bendra Kaina</span>
+                                <span class="stat-value" id="opt-total">€0.00</span>
+                            </div>
+                            <div class="savings-stat primary">
+                                <span class="stat-label">Sutaupymas (Savings)</span>
+                                <span class="stat-value" id="opt-savings">€0.00</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- CENTER PANEL: LIVE SIMULATED SCRAPER & BEST ROUTE CONSOLE -->
+            <section class="grid-card glass panel-center">
+                
+                <!-- DISCOUNTS & SEARCH RESULTS -->
+                <div class="tab-container">
+                    <div class="tab-headers">
+                        <button class="tab-btn active" data-tab="discounts">Aktyvios Nuolaidos</button>
+                        <button class="tab-btn" data-tab="catalog">Prekių Katalogas</button>
+                        <button class="tab-btn" data-tab="scraper-logs">Scraper Konsolė</button>
+                    </div>
+
+                    <div class="tab-content" id="tab-discounts">
+                        <div class="filter-bar">
+                            <div class="store-filter-tags">
+                                <button class="filter-tag active" data-store="all">Visi</button>
+                                <button class="filter-tag" data-store="Maxima">Maxima</button>
+                                <button class="filter-tag" data-store="Iki">Iki</button>
+                                <button class="filter-tag" data-store="Rimi">Rimi</button>
+                                <button class="filter-tag" data-store="Lidl">Lidl</button>
+                                <button class="filter-tag" data-store="Norfa">Norfa</button>
+                                <button class="filter-tag" data-store="Šilas">Šilas</button>
+                            </div>
+                            <div class="category-select-wrapper">
+                                <select id="category-filter" class="premium-select select-sm">
+                                    <option value="all">Visos kategorijos</option>
+                                    <option value="dairy">Pieno produktai</option>
+                                    <option value="fruits-veg">Vaisiai & Daržovės</option>
+                                    <option value="meat-fish">Mėsa & Žuvis</option>
+                                    <option value="bakery">Duonos gaminiai</option>
+                                    <option value="beverages">Gėrimai</option>
+                                    <option value="pantry">Bakalėja</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Active Discounts Grid -->
+                        <div class="discounts-grid" id="discounts-display-grid">
+                            <!-- Dynamic Cards -->
+                        </div>
+                    </div>
+
+                    <div class="tab-content hide" id="tab-catalog">
+                        <div class="filter-bar">
+                            <div class="category-select-wrapper" style="margin-left: 0;">
+                                <select id="catalog-category-filter" class="premium-select select-sm">
+                                    <option value="all">Visos kategorijos</option>
+                                    <option value="dairy">Pieno produktai</option>
+                                    <option value="fruits-veg">Vaisiai & Daržovės</option>
+                                    <option value="meat-fish">Mėsa & Žuvis</option>
+                                    <option value="bakery">Duonos gaminiai</option>
+                                    <option value="beverages">Gėrimai</option>
+                                    <option value="pantry">Bakalėja</option>
+                                </select>
+                            </div>
+                            <div style="font-size: 11px; color: var(--text-secondary); margin-left: auto;">
+                                Rodoma prekių: <strong id="catalog-count">0</strong>
+                            </div>
+                        </div>
+                        <div class="discounts-grid" id="catalog-display-grid">
+                            <!-- All products will be injected here dynamically -->
+                        </div>
+                    </div>
+
+                    <div class="tab-content hide" id="tab-scraper-logs">
+                        <div class="scraper-console">
+                            <div class="console-header">
+                                <span class="console-title"><i data-lucide="terminal"></i> Savelify Web Scraper Terminal</span>
+                                <div class="console-controls">
+                                    <span class="speed-label">Metodas: Puppeteer / Simulated API Fetch</span>
+                                    <span class="status-badge" id="scraper-status">IDLE</span>
+                                </div>
+                            </div>
+                            <div class="console-screen" id="console-logs-screen">
+                                <div class="log-line system">[SYSTEM] Savelify virtual crawler initialized successfully. Ready to scrape.</div>
+                                <div class="log-line">[SCRAPE] Click "Atnaujinti Akcijas" in the top bar to simulate full extraction of Maxima, Iki, Rimi, Norfa, Lidl, and Šilas discount catalogs.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ROUTE COMPARISON DRAWER -->
+                <div class="route-comparison-drawer hide" id="route-panel">
+                    <div class="route-details-grid">
+                        
+                        <!-- Left Column: Active Shopping Route Stop Nodes -->
+                        <div class="route-card-optimized">
+                            <div class="route-card-header">
+                                <div class="badge-best" id="route-badge-label">Rekomenduojama</div>
+                                <h4 id="route-title">Maršrutas</h4>
+                            </div>
+                            <div class="route-stops" id="route-stops-list">
+                                <!-- Stop cards here -->
+                            </div>
+                            <div class="route-summary-footer">
+                                <div class="summary-metric">
+                                    <i data-lucide="milestone"></i>
+                                    <div>
+                                        <span>Atstumas / Prekės</span>
+                                        <strong><span id="route-distance">0.0 km</span> • <span id="route-items-count">0 vnt.</span></strong>
+                                    </div>
+                                </div>
+                                <div class="summary-metric">
+                                    <i data-lucide="car"></i>
+                                    <div>
+                                        <span>Automobiliu</span>
+                                        <strong id="route-time-car">0 min</strong>
+                                    </div>
+                                </div>
+                                <div class="summary-metric">
+                                    <i data-lucide="bus"></i>
+                                    <div>
+                                        <span>Viešuoju</span>
+                                        <strong id="route-time-transit">0 min</strong>
+                                    </div>
+                                </div>
+                                <div class="summary-metric">
+                                    <i data-lucide="footprints"></i>
+                                    <div>
+                                        <span>Pėsčiomis</span>
+                                        <strong id="route-time-foot">0 min</strong>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Right Column: Interactive Store Comparison Table -->
+                        <div class="route-card-comparison">
+                            <div class="comparison-card-header">
+                                <h4>Kainų & Laiko palyginimas</h4>
+                                <span class="text-muted" style="font-size: 11px;">Spustelėkite parduotuvę, kad pamatytumėte jos maršrutą žemėlapyje</span>
+                            </div>
+                            <div class="comparison-list" id="store-comparison-list">
+                                <!-- Dynamic comparison rows will be injected here -->
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- RIGHT PANEL: INTERACTIVE MAP & STORES -->
+            <section class="grid-card glass panel-right">
+                <div class="card-header" style="display: flex; align-items: center; justify-content: space-between;">
+                    <div class="card-title">
+                        <i data-lucide="navigation" class="header-icon secondary"></i>
+                        <div>
+                            <h2>Artimiausios Parduotuvės</h2>
+                            <p>Pagal jūsų dabartinę vietovę</p>
+                        </div>
+                    </div>
+                    <button id="map-expand-btn" class="btn btn-secondary btn-sm" title="Padidinti žemėlapį">
+                        <i data-lucide="maximize-2" style="width: 14px; height: 14px;"></i> Didinti
+                    </button>
+                </div>
+
+                <!-- SVG Visual Map Area -->
+                <div class="map-view-container">
+                    <div class="map-overlay-title">Savelify Map Engine v1.2</div>
+                    <div class="canvas-map-wrapper" id="svg-map-wrapper">
+                        <!-- We will draw high-end SVG maps dynamically -->
+                    </div>
+                </div>
+
+                <!-- List of Stores Nearby -->
+                <div class="stores-list-container">
+                    <h3>Parduotuvės aplink tave</h3>
+                    <div class="stores-scroll-list" id="stores-rendered-list">
+                        <!-- Dynamic list of store cards -->
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- FULLSCREEN MAP MODAL -->
+    <div id="map-modal" class="map-modal hide">
+        <div class="map-modal-content glass">
+            <div class="map-modal-header">
+                <h3>Savelify Optimizuotas Žemėlapis</h3>
+                <div class="map-modal-legend">
+                    <span class="legend-item"><span class="legend-dot user"></span> Aš (You)</span>
+                    <span class="legend-item"><span class="legend-dot maxima"></span> Maxima</span>
+                    <span class="legend-item"><span class="legend-dot iki"></span> Iki</span>
+                    <span class="legend-item"><span class="legend-dot rimi"></span> Rimi</span>
+                    <span class="legend-item"><span class="legend-dot lidl"></span> Lidl</span>
+                    <span class="legend-item"><span class="legend-dot norfa"></span> Norfa</span>
+                    <span class="legend-item"><span class="legend-dot silas"></span> Šilas</span>
+                </div>
+                <button id="map-modal-close" class="btn btn-secondary btn-sm">
+                    <i data-lucide="minimize-2"></i> Uždaryti
+                </button>
+            </div>
+            <div class="map-modal-body">
+                <div id="modal-svg-map-wrapper" class="canvas-map-wrapper"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SCRIPTS -->
+    <script type="module" src="./src/js/app.js"></script>
+    <script>
+        // Trigger initial lucide icons render
+        window.addEventListener('DOMContentLoaded', () => {
+            if (window.lucide) {
+                lucide.createIcons();
+            }
+        });
+    </script>
+</body>
+</html>
